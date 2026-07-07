@@ -1,5 +1,7 @@
 # 🛰️ ASAL Orbital Tracker
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 A live, wireframe 3D globe tracking Algeria's satellite fleet in real time — built as a single self-contained HTML file, no build step, no backend.
 
 > Real TLE data. Real SGP4 propagation. Real ground stations. Zero dependencies beyond two CDN scripts.
@@ -85,7 +87,9 @@ To host it, any static file host works (GitHub Pages, Netlify, a plain S3 bucket
 
 ## License
 
-Add whichever license fits your project (MIT is a common default for this kind of prototype). Orbital element data is provided by CelesTrak; check their [usage terms](https://celestrak.org/NORAD/elements/) if redistributing data rather than just fetching it live.
+MIT — see [LICENSE](LICENSE). Do what you like with it, attribution appreciated but not required.
+
+Note this covers the code only. Orbital element (TLE) data is provided live by [CelesTrak](https://celestrak.org/NORAD/elements/) — check their usage terms if you're redistributing the data itself rather than just fetching it live, as this project does.
 
 ---
 
