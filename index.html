@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ASAL // Orbital Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#04070a;
+    --bg-panel: rgba(7,16,15,0.86);
+    --grid-dim:#123028;
+    --wire:#35d68a;
+    --wire-dim:#1d5c44;
+    --sat:#35d68a;
+    --sat-dim:#1f4a75;
+    --amber:#ffb454;
+    --gray:#5b6b66;
+    --text:#d8f5e9;
+    --text-dim:#6f9385;
+    --danger:#ff6b6b;
+    --font-display:'Space Grotesk', sans-serif;
+    --font-mono:'JetBrains Mono', monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%;
+    background:var(--bg); color:var(--text);
+    font-family:var(--font-mono);
+    overflow:hidden;
+  }
+  #canvas-wrap{position:fixed; inset:0;}
+  canvas{display:block;}
+
+  #overlay-fx{
+    position:fixed; inset:0; pointer-events:none; z-index:5;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,0.10) 0px, rgba(0,0,0,0.10) 1px, transparent 1px, transparent 3px),
+      radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%);
+    mix-blend-mode:normal;
+  }
+
+  header.hud{
+    position:fixed; top:0; left:0; right:0; z-index:10;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:22px 28px; pointer-events:none;
+  }
+  .brand{pointer-events:auto;}
+  .brand .eyebrow{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:0.25em;
+    color:var(--text-dim); text-transform:uppercase;
+  }
+  .brand h1{
+    font-family:var(--font-display); font-weight:700; font-size:22px;
+    letter-spacing:0.04em; margin:2px 0 0 0; color:var(--text);
+  }
+  .brand h1 span{color:var(--wire);}
+
+  .clock-block{
+    text-align:right; pointer-events:auto; font-family:var(--font-mono);
+  }
+  .clock-block .label{font-size:10px; letter-spacing:0.2em; color:var(--text-dim); text-transform:uppercase;}
+  .clock-block .time{font-size:18px; color:var(--wire); letter-spacing:0.05em;}
+  .clock-block .date{font-size:11px; color:var(--text-dim);}
+
+  #sat-list{
+    position:fixed; left:24px; bottom:24px; z-index:10;
+    width:290px;
+    background:var(--bg-panel);
+    border:1px solid var(--grid-dim);
+    border-radius:6px;
+    backdrop-filter: blur(6px);
+    overflow:hidden;
+  }
+  #sat-list .panel-head{
+    padding:10px 14px; border-bottom:1px solid var(--grid-dim);
+    font-size:11px; letter-spacing:0.18em; color:var(--text-dim); text-transform:uppercase;
+    display:flex; justify-content:space-between; align-items:center;
+    cursor:pointer; user-select:none;
+  }
+  #sat-list .head-right{display:flex; align-items:center; gap:10px;}
+  #sat-list-caret{display:none; font-size:12px; transition:transform 0.25s ease;}
+  #sat-list .panel-head .status-dot{
+    width:7px; height:7px; border-radius:50%; background:var(--wire);
+    box-shadow:0 0 6px var(--wire); display:inline-block; margin-right:6px;
+    animation:pulse 1.6s infinite ease-in-out;
+  }
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.35;}}
+
+  #sat-rows{max-height:1000px; overflow:visible; transition:max-height 0.25s ease;}
+  #sat-list.collapsed #sat-rows{max-height:0; overflow:hidden;}
+  #sat-list.collapsed #sat-list-caret{transform:rotate(-90deg);}
+
+  .sat-row{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:9px 14px; cursor:pointer; border-bottom:1px solid rgba(29,92,68,0.35);
+    transition:background 0.15s ease;
+  }
+  .sat-row:last-child{border-bottom:none;}
+  .sat-row:hover{background:rgba(53,214,138,0.08);}
+  .sat-row.active{background:rgba(255,180,84,0.10);}
+  .sat-row .name{font-size:12.5px; color:var(--text); font-weight:500;}
+  .sat-row .name small{display:block; color:var(--text-dim); font-size:10px; font-weight:400; margin-top:1px;}
+  .sat-row .dot{width:6px; height:6px; border-radius:50%; flex-shrink:0; margin-right:8px;}
+  .sat-row .left{display:flex; align-items:center;}
+  .sat-row .alt{font-size:10.5px; color:var(--text-dim); text-align:right; white-space:nowrap;}
+
+  #detail-panel{
+    position:fixed; top:0; right:0; bottom:0; z-index:15;
+    width:360px; max-width:88vw;
+    background:var(--bg-panel);
+    border-left:1px solid var(--grid-dim);
+    backdrop-filter: blur(8px);
+    transform:translateX(100%);
+    transition:transform 0.35s cubic-bezier(.2,.8,.2,1);
+    display:flex; flex-direction:column;
+    padding:26px 24px;
+    overflow-y:auto;
+  }
+  #detail-panel.open{transform:translateX(0);}
+  #detail-panel::-webkit-scrollbar{width:5px;}
+  #detail-panel::-webkit-scrollbar-thumb{background:var(--wire-dim); border-radius:4px;}
+  #detail-content{display:flex; flex-direction:column; flex:1 0 auto; min-height:100%;}
+
+  #detail-panel .close-btn{
+    position:absolute; top:20px; right:20px; background:none; border:1px solid var(--grid-dim);
+    color:var(--text-dim); width:26px; height:26px; border-radius:4px; cursor:pointer;
+    font-family:var(--font-mono); font-size:14px; line-height:1;
+  }
+  #detail-panel .close-btn:hover{color:var(--wire); border-color:var(--wire-dim);}
+
+  #detail-panel .tag{
+    font-size:10px; text-transform:uppercase; color:var(--amber);
+    border:1px solid rgba(255,180,84,0.4); padding:4px 10px; border-radius:3px; display:inline-block; line-height:1.4; align-self: flex-start;
+  }
+  #detail-panel .tag .tag-text{letter-spacing:0.2em; margin-right:-0.2em; display:inline-block;}
+  #detail-panel .tag.retired{color:var(--gray); border-color:var(--gray);}
+  #detail-panel h2{
+    font-family:var(--font-display); font-size:24px; margin:12px 0 0 0; color:var(--text); font-weight:700;
+  }
+  #detail-panel .norad{font-size:11px; color:var(--text-dim); margin-top:4px; letter-spacing:0.05em;}
+
+  .telemetry{
+    margin-top:20px; border-top:1px solid var(--grid-dim); border-bottom:1px solid var(--grid-dim);
+    padding:14px 0; display:grid; grid-template-columns:1fr 1fr; gap:12px 10px;
+  }
+  .telemetry .cell .k{font-size:9.5px; color:var(--text-dim); letter-spacing:0.14em; text-transform:uppercase;}
+  .telemetry .cell .v{font-size:14px; color:var(--sat); margin-top:2px;}
+  .telemetry .cell .v.stale{color:var(--gray);}
+
+  #detail-panel .desc{font-size:12.5px; line-height:1.65; color:var(--text); margin-top:18px;}
+  #detail-panel .desc p{margin:0 0 12px 0;}
+  #detail-panel .meta-list{margin-top:6px; font-size:11.5px; color:var(--text-dim); line-height:1.9;}
+  #detail-panel .meta-list b{color:var(--text); font-weight:500;}
+
+  #detail-panel .src-note{
+    margin-top:auto; padding-top:18px; font-size:10px; color:var(--text-dim); line-height:1.6;
+  }
+
+  #legend{
+    position:fixed; bottom:24px; right:24px; z-index:10;
+    font-size:10.5px; color:var(--text-dim); text-align:right; line-height:1.8;
+    pointer-events:none;
+  }
+  #legend .row{display:flex; align-items:center; justify-content:flex-end; gap:6px;}
+  #legend .sw{width:8px; height:8px; border-radius:50%;}
+
+  #loading-msg{
+    position:fixed; z-index:20; top:50%; left:50%; transform:translate(-50%,-50%);
+    font-size:12px; letter-spacing:0.15em; color:var(--text-dim); text-transform:uppercase;
+  }
+
+  .status-banner{
+    position:fixed; top:78px; left:28px; z-index:10; font-size:10.5px; color:var(--amber);
+    background:rgba(255,180,84,0.08); border:1px solid rgba(255,180,84,0.3);
+    padding:5px 10px; border-radius:4px; display:none; max-width:320px; line-height:1.5;
+  }
+
+  @media (max-width:640px){
+    #sat-list{width:calc(100vw - 48px);}
+    #sat-list-caret{display:inline-block;}
+    #detail-panel{width:100vw; max-width:100vw;}
+    header.hud{padding:16px 18px;}
+    #legend{
+      top:104px; bottom:auto; right:16px; left:16px;
+      display:flex; flex-wrap:wrap; justify-content:flex-end; gap:2px 12px;
+      font-size:9.5px;
+    }
+    #legend .row{justify-content:flex-end;}
+    #legend .row:last-child{display:none;} /* drag/click hint isn't needed on mobile, touch gestures differ */
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-wrap"></div>
+<div id="overlay-fx"></div>
+<div id="loading-msg">ACQUIRING ORBITAL ELEMENTS…</div>
+
+<header class="hud">
+  <div class="brand">
+    <div class="eyebrow">Agence Spatiale Algérienne</div>
+    <h1>ASAL <span>// ORBITAL TRACKER</span></h1>
+  </div>
+  <div class="clock-block">
+    <div class="label" id="tz-label">LOCAL</div>
+    <div class="time" id="utc-time">--:--:--</div>
+    <div class="date" id="utc-date">----</div>
+  </div>
+</header>
+
+<div class="status-banner" id="status-banner"></div>
+
+<div id="sat-list">
+  <div class="panel-head" id="sat-list-head"><span><span class="status-dot"></span>Constellation</span><span class="head-right"><span id="sat-count">0/0</span><span id="sat-list-caret">▾</span></span></div>
+  <div id="sat-rows"></div>
+</div>
+
+<div id="legend">
+  <div class="row"><span class="sw" style="background:var(--sat); box-shadow:0 0 5px var(--sat);"></span>Active satellite</div>
+  <div class="row"><span class="sw" style="background:var(--gray);"></span>Decommissioned</div>
+  <div class="row"><span class="sw" style="background:var(--amber);"></span>Ground station</div>
+  <div class="row" style="color:var(--text-dim); opacity:0.7;">Drag to orbit · click a node to inspect</div>
+</div>
+
+<div id="detail-panel">
+  <button class="close-btn" id="close-detail">✕</button>
+  <div id="detail-content"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.0.0/satellite.min.js"></script>
+
+<script>
+(function(){
+
+// ---------------------------------------------------------------------------
+// 1. SATELLITE CATALOG — ASAL fleet, facts drawn from public mission records
+// ---------------------------------------------------------------------------
+const SATELLITES = [
+  {
+    id:'alsat1', name:'Alsat-1', norad:27559, status:'retired',
+    launch:'2002-11-28', site:'Plesetsk (Kosmos-3M)', bus:'SSTL-100', mass:'92 kg',
+    orbit:'Sun-synchronous, ~700 km', operator:'ASAL / CNTS',
+    desc:[
+      "Algeria's first satellite, and the founding member of the international Disaster Monitoring Constellation coordinated with Surrey Satellite Technology (SSTL).",
+      "Carried a multispectral imager at roughly 32 m resolution, used for disaster monitoring, agriculture and land-use work across Algeria and partner nations.",
+      "Flew for nearly eight years against a five-year design life before being retired from active service in 2010."
+    ],
+  },
+  {
+    id:'alsat2a', name:'Alsat-2A', norad:36798, status:'active',
+    launch:'2010-07-12', site:'Satish Dhawan (PSLV-C15)', bus:'AstroSat-100 / Myriade', mass:'116 kg',
+    orbit:'Sun-synchronous, ~670 km, 98.1°', operator:'ASAL',
+    desc:[
+      "The first of the Alsat-2 pair, built with Airbus (then EADS Astrium) in Toulouse alongside a cohort of ASAL engineers.",
+      "Carries the NAOMI optical instrument, delivering 2.5 m panchromatic and 10 m multispectral imagery across four colour bands.",
+      "Supports cartography, agricultural and forestry monitoring, water resource management and disaster response."
+    ],
+  },
+  {
+    id:'alsat1b', name:'Alsat-1B', norad:41785, status:'active',
+    launch:'2016-09-26', site:'Satish Dhawan (PSLV-C35)', bus:'SSTL-100', mass:'103 kg',
+    orbit:'Sun-synchronous, ~670 km', operator:'ASAL',
+    desc:[
+      "A medium-resolution Earth observation satellite, integrated at ASAL's own Centre de Développement des Satellites (CDS) in Oran.",
+      "Provides panchromatic and multispectral imagery used mainly for environmental monitoring and natural disaster management.",
+      "Launched together with Alsat-2B and Alsat-1N on the same PSLV mission — a rare triple-satellite moment for the Algerian programme."
+    ],
+  },
+  {
+    id:'alsat2b', name:'Alsat-2B', norad:41786, status:'active',
+    launch:'2016-09-26', site:'Satish Dhawan (PSLV-C35)', bus:'AstroSat-100 / Myriade', mass:'117 kg',
+    orbit:'Sun-synchronous, ~670 km, 98.2°', operator:'ASAL',
+    desc:[
+      "Twin of Alsat-2A, but this time assembled entirely in Algeria at the CDS Oran facility by ASAL's own engineers — a milestone in technology transfer.",
+      "Also carries the NAOMI imager, phased 180° apart from Alsat-2A to improve revisit frequency over Algerian territory.",
+      "Used for cartography, crop monitoring, urban planning and management of large infrastructure projects."
+    ]
+  },
+  {
+    id:'alsat1n', name:'Alsat-1N', norad:41789, status:'active',
+    launch:'2016-09-26', site:'Satish Dhawan (PSLV-C35)', bus:'3U CubeSat', mass:'~3.5 kg',
+    orbit:'Sun-synchronous, ~670 km', operator:'ASAL / UK Space Agency',
+    desc:[
+      "A nanosatellite technology demonstrator, co-developed with the UK Space Agency as ASAL's first CubeSat.",
+      "Tested thin-film solar cells and a compact CMOS camera package intended for future low-cost Algerian missions.",
+      "Its small footprint made it a proving ground for skills ASAL later applied to larger platforms."
+    ],
+  },
+  {
+    id:'alcomsat1', name:'Alcomsat-1', norad:43039, status:'active',
+    launch:'2017-12-10', site:'Xichang (Long March 3B)', bus:'DFH-4', mass:'5,225 kg',
+    orbit:'Geostationary, 24.8°W', operator:'ASAL',
+    desc:[
+      "Algeria's first telecommunications satellite, built by the China Academy of Space Technology on the DFH-4 platform.",
+      "Carries Ku-, Ka-, L- and X-band plus UHF payloads, supporting broadcast television, broadband internet, e-government and secure government communications.",
+      "Sits in geostationary orbit at 24.8°W, giving fixed coverage over Algeria, the Sahel and parts of southern Europe for a designed 15-year lifespan."
+    ],
+  },
+  {
+    id:'alsat3a', name:'Alsat-3A', norad:67474, status:'active',
+    launch:'2026-01-15', site:'Jiuquan (Long March-2C)', bus:'Next-gen EO', mass:'—',
+    orbit:'Sun-synchronous, ~520 km', operator:'ASAL',
+    desc:[
+      "One of two satellites from ASAL's newest Earth observation generation, launched from Jiuquan in January 2026 in rapid succession with its twin.",
+      "Part of Algeria's push to expand high-resolution Earth observation capacity ahead of the planned Alsat-3 and Alcomsat-2 programmes.",
+      "Flies a lower, faster sun-synchronous orbit than the Alsat-2 pair, improving revisit cadence over Algerian territory."
+    ]
+  },
+  {
+    id:'alsat3b', name:'Alsat-3B', norad:67646, status:'active',
+    launch:'2026-01-31', site:'Jiuquan (Long March-2C)', bus:'Next-gen EO', mass:'—',
+    orbit:'Sun-synchronous, ~510 km', operator:'ASAL',
+    desc:[
+      "Twin of Alsat-3A, launched sixteen days later to complete the pair and improve joint revisit frequency.",
+      "Represents the continuation of ASAL's deepening space cooperation with Chinese launch and manufacturing partners.",
+      "Together with Alsat-3A, forms the newest active pair in the Algerian Earth observation fleet."
+    ]
+  }
+];
+
+const GROUND_STATIONS = [
+  { name:'CDS — Oran', sub:'Centre de Développement des Satellites', lat:35.697, lon:-0.633 },
+  { name:'CESTS — Bouchaoui', sub:'Space Telecom Systems Exploitation Centre, Algiers', lat:36.766, lon:2.958 },
+  { name:'COTS — Boughezoul', sub:'Space Telecom Operations Centre, Médéa', lat:35.75, lon:2.77 }
+];
+
+// ---------------------------------------------------------------------------
+// 2. SCENE SETUP
+// ---------------------------------------------------------------------------
+const EARTH_R = 26;               // scene units for Earth radius
+const KM_PER_UNIT = 6371 / EARTH_R;
+
+const wrap = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth/window.innerHeight, 0.1, 3000);
+camera.position.set(0, 55, 150);
+
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+wrap.appendChild(renderer.domElement);
+
+const controls = createOrbitControls(camera, renderer.domElement);
+
+function createOrbitControls(camera, domElement){
+  const minDistance = 45, maxDistance = 400;
+  const rotateSpeed = 0.006, zoomSpeed = 0.06, pinchZoomSpeed = 0.18, damping = 0.08;
+
+  const state = {theta:0, phi:0, radius:0, targetTheta:0, targetPhi:0, targetRadius:0, dragging:false, lastX:0, lastY:0};
+  const pointers = new Map(); // active touches/pointers, for single-drag vs two-finger pinch
+  let pinchStartDist = null;
+
+  function syncFromCamera(){
+    const r = Math.max(camera.position.length(), 0.001);
+    state.radius = state.targetRadius = r;
+    state.phi = state.targetPhi = Math.acos(THREE.MathUtils.clamp(camera.position.y/r, -1, 1));
+    state.theta = state.targetTheta = Math.atan2(camera.position.x, camera.position.z);
+  }
+  syncFromCamera();
+
+  function pointerDist(a, b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+
+  domElement.style.touchAction = 'none';
+
+  domElement.addEventListener('pointerdown', e=>{
+    domElement.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if(pointers.size===1){
+      state.dragging = true;
+      state.lastX = e.clientX; state.lastY = e.clientY;
+    } else if(pointers.size===2){
+      state.dragging = false; // two fingers means pinch, not rotate
+      const [a,b] = [...pointers.values()];
+      pinchStartDist = pointerDist(a,b);
+    }
+  });
+
+  function releasePointer(e){
+    pointers.delete(e.pointerId);
+    if(pointers.size < 2) pinchStartDist = null;
+    if(pointers.size === 0){
+      state.dragging = false;
+    } else if(pointers.size === 1){
+      const [p] = [...pointers.values()];
+      state.dragging = true;
+      state.lastX = p.x; state.lastY = p.y;
+    }
+  }
+  window.addEventListener('pointerup', releasePointer);
+  window.addEventListener('pointercancel', releasePointer);
+
+  window.addEventListener('pointermove', e=>{
+    if(!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+
+    if(pointers.size === 2){
+      const [a,b] = [...pointers.values()];
+      const d = pointerDist(a,b);
+      if(pinchStartDist!=null){
+        const delta = pinchStartDist - d; // fingers spreading apart -> zoom in
+        state.targetRadius = THREE.MathUtils.clamp(state.targetRadius + delta*pinchZoomSpeed, minDistance, maxDistance);
+      }
+      pinchStartDist = d;
+      return;
+    }
+
+    if(!state.dragging) return;
+    const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+    state.lastX = e.clientX; state.lastY = e.clientY;
+    state.targetTheta -= dx*rotateSpeed;
+    state.targetPhi = THREE.MathUtils.clamp(state.targetPhi - dy*rotateSpeed, 0.08, Math.PI-0.08);
+  });
+
+  domElement.addEventListener('wheel', e=>{
+    e.preventDefault();
+    state.targetRadius = THREE.MathUtils.clamp(state.targetRadius + e.deltaY*zoomSpeed, minDistance, maxDistance);
+  }, {passive:false});
+
+  const api = {
+    suspended:false,
+    minDistance, maxDistance,
+    syncFromCamera,
+    update(){
+      if(api.suspended) return;
+      state.theta += (state.targetTheta-state.theta)*damping;
+      state.phi += (state.targetPhi-state.phi)*damping;
+      state.radius += (state.targetRadius-state.radius)*damping;
+      camera.position.set(
+        state.radius*Math.sin(state.phi)*Math.sin(state.theta),
+        state.radius*Math.cos(state.phi),
+        state.radius*Math.sin(state.phi)*Math.cos(state.theta)
+      );
+      camera.lookAt(0,0,0);
+    }
+  };
+  return api;
+}
+
+window.addEventListener('resize', ()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Ambient starfield
+(function starfield(){
+  const geo = new THREE.BufferGeometry();
+  const N = 1400;
+  const pos = new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    const r = 900 + Math.random()*400;
+    const theta = Math.random()*Math.PI*2;
+    const phi = Math.acos((Math.random()*2)-1);
+    pos[i*3]   = r*Math.sin(phi)*Math.cos(theta);
+    pos[i*3+1] = r*Math.cos(phi);
+    pos[i*3+2] = r*Math.sin(phi)*Math.sin(theta);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  const mat = new THREE.PointsMaterial({color:0x2f4a42, size:1.1, transparent:true, opacity:0.55});
+  scene.add(new THREE.Points(geo, mat));
+})();
+
+// Earth wireframe globe (lat/long grid, no landmasses — pure HUD wireframe)
+const earthGroup = new THREE.Group();
+scene.add(earthGroup);
+
+(function buildGlobe(){
+  // solid faint core so far-side lines read as "behind" the globe
+  const coreGeo = new THREE.SphereGeometry(EARTH_R*0.985, 32, 24);
+  const coreMat = new THREE.MeshBasicMaterial({color:0x030906});
+  earthGroup.add(new THREE.Mesh(coreGeo, coreMat));
+
+  const gratMat = new THREE.LineBasicMaterial({color:0x35d68a, transparent:true, opacity:0.30});
+  const R = EARTH_R*1.001;
+
+  // equator
+  (function(){
+    const pts = [];
+    for(let lon=0; lon<=360; lon+=4) pts.push(latLonToLocal(0, lon, R));
+    const g = new THREE.BufferGeometry().setFromPoints(pts);
+    earthGroup.add(new THREE.LineLoop(g, gratMat));
+  })();
+
+  // single meridian great circle (0° / 180°)
+  (function(){
+    const pts = [];
+    for(let lat=-90; lat<=90; lat+=4) pts.push(latLonToLocal(lat, 0, R));
+    for(let lat=90; lat>=-90; lat-=4) pts.push(latLonToLocal(lat, 180, R));
+    const g = new THREE.BufferGeometry().setFromPoints(pts);
+    earthGroup.add(new THREE.LineLoop(g, gratMat));
+  })();
+})();
+
+function latLonToLocal(lat, lon, r){
+  const φ = THREE.MathUtils.degToRad(lat);
+  const λ = THREE.MathUtils.degToRad(lon);
+  return new THREE.Vector3(
+    r*Math.cos(φ)*Math.cos(λ),
+    r*Math.sin(φ),
+    -r*Math.cos(φ)*Math.sin(λ)
+  );
+}
+
+// Real coastlines, fetched live and drawn as a wireframe overlay on the globe (progressive — falls back to the plain grid above if unreachable)
+(async function loadWorldMap(){
+  const url = 'https://raw.githubusercontent.com/datasets/geo-boundaries-world-110m/master/countries.geojson';
+  try{
+    const res = await fetch(url, {cache:'force-cache'});
+    if(!res.ok) throw new Error('bad response');
+    const gj = await res.json();
+    const positions = [];
+    const R = EARTH_R*1.003;
+
+    function pushRing(ring){
+      let prev = null;
+      for(const coord of ring){
+        const p = latLonToLocal(coord[1], coord[0], R);
+        if(prev) positions.push(prev.x,prev.y,prev.z, p.x,p.y,p.z);
+        prev = p;
+      }
+    }
+    function pushGeometry(geom){
+      if(geom.type==='Polygon'){
+        geom.coordinates.forEach(pushRing);
+      } else if(geom.type==='MultiPolygon'){
+        geom.coordinates.forEach(poly=>poly.forEach(pushRing));
+      }
+    }
+    (gj.features||[]).forEach(f=> f.geometry && pushGeometry(f.geometry));
+
+    if(positions.length){
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+      const mat = new THREE.LineBasicMaterial({color:0x4de89a, transparent:true, opacity:0.65});
+      const coastLines = new THREE.LineSegments(geo, mat);
+      earthGroup.add(coastLines);
+    }
+  }catch(err){
+    showBanner('Live coastline map unreachable this session — showing the plain reference grid instead.');
+  }
+})();
+
+// Ground stations — children of earthGroup so they rotate with the planet
+const groundMarkers = [];
+GROUND_STATIONS.forEach(gs=>{
+  const p = latLonToLocal(gs.lat, gs.lon, EARTH_R*1.01);
+  const geo = new THREE.SphereGeometry(0.55, 12, 12);
+  const mat = new THREE.MeshBasicMaterial({color:0xffb454});
+  const m = new THREE.Mesh(geo, mat);
+  m.position.copy(p);
+  earthGroup.add(m);
+  groundMarkers.push({mesh:m, data:gs});
+});
+
+// Lighting (mostly unlit / emissive HUD look, subtle rim light)
+scene.add(new THREE.AmbientLight(0x224433, 1.2));
+
+// ---------------------------------------------------------------------------
+// 3. ORBIT / SATELLITE STATE
+// ---------------------------------------------------------------------------
+const satState = {}; // id -> {satrec, tleEpochAge, orbitLine, marker, glow, period}
+
+function eciToScene(eciKm){
+  // TEME/ECI (Z = polar axis) -> three.js (Y up)
+  return new THREE.Vector3(
+    eciKm.x / KM_PER_UNIT,
+    eciKm.z / KM_PER_UNIT,
+    -eciKm.y / KM_PER_UNIT
+  );
+}
+
+function buildOrbitLine(satrec, colorHex){
+  const mm = satrec.no * (1440/(2*Math.PI)); // rad/min -> rev/day
+  const periodMin = 1440/mm;
+  const N = 200;
+  const pts = [];
+  const now = new Date();
+  for(let i=0;i<=N;i++){
+    const t = new Date(now.getTime() + (i/N)*periodMin*60000);
+    const pv = satellite.propagate(satrec, t);
+    if(!pv.position) continue;
+    pts.push(eciToScene(pv.position));
+  }
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const mat = new THREE.LineBasicMaterial({color:colorHex, transparent:true, opacity:0.55});
+  return {line:new THREE.Line(geo, mat), periodMin};
+}
+
+function buildMarker(colorHex){
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.75,10,10), new THREE.MeshBasicMaterial({color:colorHex}));
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1.6,12,12), new THREE.MeshBasicMaterial({color:colorHex, transparent:true, opacity:0.22}));
+  g.add(core); g.add(glow);
+  g.userData.glow = glow;
+  return g;
+}
+
+function initSatelliteVisual(sat, tleLine1, tleLine2){
+  // clean up any previous visual for this satellite (e.g. on periodic TLE refresh)
+  const prev = satState[sat.id];
+  if(prev){
+    scene.remove(prev.orbitLine);
+    scene.remove(prev.marker);
+    if(!liveCountedIds.has(sat.id)) liveCount++; // shouldn't normally happen, safety only
+  } else {
+    if(!liveCountedIds.has(sat.id)){ liveCount++; liveCountedIds.add(sat.id); }
+  }
+
+  const satrec = satellite.twoline2satrec(tleLine1, tleLine2);
+  const color = sat.status==='retired' ? 0x5b6b66 : 0x4da6ff;
+  const {line, periodMin} = buildOrbitLine(satrec, color);
+  scene.add(line);
+  const marker = buildMarker(color);
+  scene.add(marker);
+
+  const epochYear = satrec.epochyr;
+  const epochDay = satrec.epochdays;
+
+  satState[sat.id] = {satrec, orbitLine:line, marker, periodMin, epochYear, epochDay, color};
+  refreshSatRow(sat.id, true);
+}
+
+function markSatelliteUnavailable(sat){
+  satState[sat.id] = null;
+  refreshSatRow(sat.id, false);
+}
+
+// ---------------------------------------------------------------------------
+// 4. LIVE TLE FETCH (CelesTrak) with graceful fallback
+// ---------------------------------------------------------------------------
+let liveCount = 0;
+const liveCountedIds = new Set();
+const totalTrackable = SATELLITES.filter(s=>s.status!=='retired').length;
+
+async function fetchTLE(sat){
+  if(sat.status==='retired'){ refreshSatRow(sat.id, false); return; } // no live tracking for decommissioned craft
+  const url = `https://celestrak.org/NORAD/elements/gp.php?CATNR=${sat.norad}&FORMAT=TLE`;
+  try{
+    const res = await fetch(url, {cache:'no-store'});
+    if(!res.ok) throw new Error('bad response');
+    const text = (await res.text()).trim();
+    const lines = text.split('\n').map(l=>l.trim()).filter(Boolean);
+    let l1, l2;
+    if(lines.length>=3){ l1=lines[1]; l2=lines[2]; }
+    else if(lines.length===2){ l1=lines[0]; l2=lines[1]; }
+    if(l1 && l2 && l1[0]==='1' && l2[0]==='2'){
+      initSatelliteVisual(sat, l1, l2);
+      return;
+    }
+    throw new Error('unexpected TLE format');
+  }catch(err){
+    markSatelliteUnavailable(sat);
+    showBanner(`Live orbital data unreachable for one or more satellites (CelesTrak fetch blocked or offline). Tap ⟳ Retry to try again.`, true);
+  }
+}
+
+function showBanner(msg, withRetry){
+  const b = document.getElementById('status-banner');
+  b.innerHTML = msg + (withRetry ? ' <button id="retry-btn" style="margin-left:6px;background:none;border:1px solid var(--amber);color:var(--amber);border-radius:3px;padding:1px 7px;cursor:pointer;font-family:var(--font-mono);font-size:10px;">⟳ Retry</button>' : '');
+  b.style.display = 'block';
+  if(withRetry){
+    document.getElementById('retry-btn').addEventListener('click', ()=>{
+      b.style.display='none';
+      SATELLITES.forEach(sat=>{ if(!satState[sat.id]) fetchTLE(sat); });
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. HUD LIST + DETAIL PANEL
+// ---------------------------------------------------------------------------
+const rowsEl = document.getElementById('sat-rows');
+let selectedId = null;
+
+function renderSatList(){
+  const sorted = [...SATELLITES].sort((a,b)=> new Date(a.launch) - new Date(b.launch));
+  sorted.forEach(sat=>{
+    const row = document.createElement('div');
+    row.className = 'sat-row';
+    row.id = 'row-'+sat.id;
+    row.innerHTML = `
+      <div class="left">
+        <span class="dot" id="dot-${sat.id}" style="background:${sat.status==='retired'?'var(--gray)':'var(--sat)'}"></span>
+        <div class="name">${sat.name}<small>${sat.orbit.split(',')[0]}</small></div>
+      </div>
+      <div class="alt" id="alt-${sat.id}">--</div>`;
+    row.addEventListener('click', ()=>selectSatellite(sat.id));
+    rowsEl.appendChild(row);
+  });
+  document.getElementById('sat-count').textContent = `${liveCount}/${totalTrackable}`;
+}
+renderSatList();
+
+// collapsible constellation panel — mainly for mobile, where the full list would otherwise crowd the screen
+(function initListCollapse(){
+  const listEl = document.getElementById('sat-list');
+  const headEl = document.getElementById('sat-list-head');
+  headEl.addEventListener('click', ()=> listEl.classList.toggle('collapsed'));
+  if(window.innerWidth <= 640) listEl.classList.add('collapsed');
+})();
+
+function refreshSatRow(id, live){
+  const sat = SATELLITES.find(s=>s.id===id);
+  const dot = document.getElementById('dot-'+id);
+  if(dot) dot.style.background = sat.status==='retired' ? 'var(--gray)' : (live ? 'var(--sat)' : 'var(--gray)');
+  document.getElementById('sat-count').textContent = `${liveCount}/${totalTrackable}`;
+}
+
+function selectSatellite(id){
+  selectedId = id;
+  document.querySelectorAll('.sat-row').forEach(r=>r.classList.remove('active'));
+  const row = document.getElementById('row-'+id);
+  if(row) row.classList.add('active');
+  renderDetailPanel(id);
+  document.getElementById('detail-panel').classList.add('open');
+
+  const st = satState[id];
+  if(st){
+    animateCameraTo(st.marker.position);
+  }
+}
+
+function slerpDirection(a, b, t){
+  const dot = THREE.MathUtils.clamp(a.dot(b), -1, 1);
+  const theta = Math.acos(dot) * t;
+  if(theta < 1e-5) return a.clone();
+  const relative = b.clone().sub(a.clone().multiplyScalar(dot));
+  if(relative.lengthSq() < 1e-10) return a.clone();
+  relative.normalize();
+  return a.clone().multiplyScalar(Math.cos(theta)).add(relative.multiplyScalar(Math.sin(theta)));
+}
+
+function animateCameraTo(satPosition){
+  controls.suspended = true;
+  const startPos = camera.position.clone();
+  const startDist = startPos.length();
+  const startDir = startPos.clone().normalize();
+
+  const satDist = satPosition.length();
+  // stay well clear of the globe's surface, and don't hug the satellite either — this is a viewing distance, not a docking maneuver
+  const targetDist = THREE.MathUtils.clamp(satDist * 1.9, EARTH_R + 34, controls.maxDistance * 0.92);
+  const targetDir = satPosition.clone().normalize();
+
+  const startTime = performance.now();
+  const dur = 1100;
+  function step(now){
+    const t = Math.min(1, (now-startTime)/dur);
+    const ease = t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+    const dir = slerpDirection(startDir, targetDir, ease);
+    const dist = THREE.MathUtils.lerp(startDist, targetDist, ease);
+    camera.position.copy(dir.multiplyScalar(dist));
+    camera.lookAt(0,0,0);
+    if(t<1){
+      requestAnimationFrame(step);
+    } else {
+      controls.syncFromCamera();
+      controls.suspended = false;
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+function renderDetailPanel(id){
+  const sat = SATELLITES.find(s=>s.id===id);
+  const st = satState[id];
+  const content = document.getElementById('detail-content');
+
+  let telemetryHtml = '';
+  if(st){
+    telemetryHtml = `
+      <div class="telemetry" id="telemetry-live">
+        <div class="cell"><div class="k">Latitude</div><div class="v" id="tv-lat">--</div></div>
+        <div class="cell"><div class="k">Longitude</div><div class="v" id="tv-lon">--</div></div>
+        <div class="cell"><div class="k">Altitude</div><div class="v" id="tv-alt">--</div></div>
+        <div class="cell"><div class="k">Velocity</div><div class="v" id="tv-vel">--</div></div>
+        <div class="cell"><div class="k">Period</div><div class="v">${st.periodMin.toFixed(1)} min</div></div>
+        <div class="cell"><div class="k">TLE epoch</div><div class="v ${tleAgeDays(st)>3?'stale':''}">${tleAgeDays(st).toFixed(1)}d old</div></div>
+      </div>`;
+  } else {
+    telemetryHtml = `<div class="telemetry"><div class="cell" style="grid-column:1/3;"><div class="k">Live tracking</div><div class="v stale">Unavailable this session</div></div></div>`;
+  }
+
+  content.innerHTML = `
+    <span class="tag ${sat.status==='retired'?'retired':''}"><span class="tag-text">${sat.status==='retired'?'Decommissioned':'Active'}</span></span>
+    <h2>${sat.name}</h2>
+    <div class="norad">NORAD ${sat.norad} · ${sat.operator}</div>
+    ${telemetryHtml}
+    <div class="desc">${sat.desc.map(p=>`<p>${p}</p>`).join('')}</div>
+    <div class="meta-list">
+      <div><b>Launched</b> — ${sat.launch}</div>
+      <div><b>Launch site</b> — ${sat.site}</div>
+      <div><b>Bus / mass</b> — ${sat.bus}, ${sat.mass}</div>
+      <div><b>Orbit</b> — ${sat.orbit}</div>
+    </div>
+    <div class="src-note">Orbital elements: CelesTrak GP data (SGP4), refreshed live where reachable. Positions are propagated in the browser and are approximate — not for operational navigation.</div>
+  `;
+}
+
+function tleAgeDays(st){
+  const now = new Date();
+  const y = st.epochYear < 57 ? 2000+st.epochYear : 1900+st.epochYear;
+  const epoch = new Date(Date.UTC(y,0,1) + (st.epochDay-1)*86400000);
+  return (now - epoch)/86400000;
+}
+
+document.getElementById('close-detail').addEventListener('click', ()=>{
+  document.getElementById('detail-panel').classList.remove('open');
+  selectedId = null;
+  document.querySelectorAll('.sat-row').forEach(r=>r.classList.remove('active'));
+});
+
+// ---------------------------------------------------------------------------
+// 6. RAYCAST PICKING ON MARKERS
+// ---------------------------------------------------------------------------
+const raycaster = new THREE.Raycaster();
+raycaster.params.Points.threshold = 2;
+const mouse = new THREE.Vector2();
+
+renderer.domElement.addEventListener('click', (e)=>{
+  mouse.x = (e.clientX/window.innerWidth)*2-1;
+  mouse.y = -(e.clientY/window.innerHeight)*2+1;
+  raycaster.setFromCamera(mouse, camera);
+  const markerMeshes = Object.entries(satState).filter(([k,v])=>v).map(([k,v])=>v.marker.children[1]); // glow spheres, bigger hit area
+  const hits = raycaster.intersectObjects(markerMeshes);
+  if(hits.length){
+    const hitGlow = hits[0].object;
+    const entry = Object.entries(satState).find(([k,v])=>v && v.marker.children[1]===hitGlow);
+    if(entry) selectSatellite(entry[0]);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. ANIMATION LOOP
+// ---------------------------------------------------------------------------
+function updateClock(){
+  const now = new Date();
+  document.getElementById('utc-time').textContent = now.toLocaleTimeString(undefined, {hour12:false});
+  document.getElementById('utc-date').textContent = now.toLocaleDateString(undefined, {year:'numeric', month:'2-digit', day:'2-digit'});
+}
+
+function initTimezoneLabel(){
+  const el = document.getElementById('tz-label');
+  if(!el) return;
+  try{
+    const parts = new Intl.DateTimeFormat(undefined, {timeZoneName:'short'}).formatToParts(new Date());
+    const tz = parts.find(p=>p.type==='timeZoneName');
+    el.textContent = tz ? tz.value : 'LOCAL';
+  }catch(e){ /* keep default LOCAL label */ }
+}
+initTimezoneLabel();
+
+function animate(){
+  requestAnimationFrame(animate);
+  const now = new Date();
+
+  // rotate Earth by GMST (approx ECEF<->ECI alignment)
+  const gmst = satellite.gstime(now);
+  earthGroup.rotation.y = gmst;
+
+  // update live satellite marker positions + list altitude readouts
+  Object.entries(satState).forEach(([id,st])=>{
+    if(!st) return;
+    const pv = satellite.propagate(st.satrec, now);
+    if(pv && pv.position){
+      st.marker.position.copy(eciToScene(pv.position));
+      const geo = satellite.eciToGeodetic(pv.position, gmst);
+      const altEl = document.getElementById('alt-'+id);
+      if(altEl) altEl.textContent = geo.height.toFixed(0)+' km';
+    }
+  });
+
+  // live telemetry readout if a satellite is selected
+  if(selectedId && satState[selectedId]){
+    const st = satState[selectedId];
+    const pv = satellite.propagate(st.satrec, now);
+    if(pv && pv.position && pv.velocity){
+      const gmstNow = satellite.gstime(now);
+      const geo = satellite.eciToGeodetic(pv.position, gmstNow);
+      const latEl = document.getElementById('tv-lat');
+      if(latEl){
+        document.getElementById('tv-lat').textContent = THREE.MathUtils.radToDeg(geo.latitude).toFixed(2)+'°';
+        document.getElementById('tv-lon').textContent = THREE.MathUtils.radToDeg(geo.longitude).toFixed(2)+'°';
+        document.getElementById('tv-alt').textContent = geo.height.toFixed(0)+' km';
+        const speed = Math.sqrt(pv.velocity.x**2+pv.velocity.y**2+pv.velocity.z**2);
+        document.getElementById('tv-vel').textContent = speed.toFixed(2)+' km/s';
+      }
+    }
+  }
+
+  updateClock();
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// ---------------------------------------------------------------------------
+// 8. BOOT
+// ---------------------------------------------------------------------------
+(async function boot(){
+  await Promise.all(SATELLITES.map(fetchTLE));
+  document.getElementById('loading-msg').style.display = 'none';
+  animate();
+  // periodic re-fetch of TLEs every 3 hours to keep elements fresh
+  setInterval(()=>{ SATELLITES.forEach(fetchTLE); }, 3*60*60*1000);
+})();
+
+})();
+</script>
+</body>
+</html>
